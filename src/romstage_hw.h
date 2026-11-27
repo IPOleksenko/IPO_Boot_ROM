@@ -37,6 +37,8 @@ typedef struct __attribute__((packed)) {
     uint32_t dram_verified;
     uint32_t spd_dimm_count;
     uint32_t mrc_mode_flags;
+    uint8_t  cpu_max_bits;
+    uint8_t  has_long_mode;
 } romstage_handoff_t;
 
 static inline uint8_t inb(uint16_t port) {

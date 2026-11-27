@@ -22,6 +22,57 @@ romstage_patch_hdr:
 bootrom_boot_start:
     cli
     cld
+
+    ; Pure 16-bit 8086-safe probe before any 32-bit register/opcode executes.
+    ; Distinguish 16-bit from 32/64-bit.
+    xor     ax, ax
+    mov     ds, ax
+    mov     word [0x0502], 0xA55A
+    mov     word [0x0504], 0x5AA5
+    cmp     word [0x0502], 0xA55A
+    jne     .probe_dx_16bit
+    cmp     word [0x0504], 0x5AA5
+    jne     .probe_dx_16bit
+
+    mov     ss, ax
+    mov     sp, 0x0600
+    push    dx
+
+    pushf
+    pop     ax
+    mov     cx, ax
+    and     ax, 0x0FFF
+    push    ax
+    popf
+    pushf
+    pop     ax
+    and     ax, 0xF000
+    cmp     ax, 0xF000
+    je      .is_16bit_pop_dx
+
+    or      cx, 0x7000
+    push    cx
+    popf
+    pushf
+    pop     ax
+    and     cx, 0x0FFF
+    push    cx
+    popf
+    test    ax, 0x7000
+    jz      .is_16bit_pop_dx
+
+    pop     dx
+    jmp     short .cpu_32plus_start
+
+.is_16bit_pop_dx:
+    pop     dx
+    jmp     boot_16bit_fallback
+
+.probe_dx_16bit:
+    cmp     dh, 3
+    jb      boot_16bit_fallback
+
+.cpu_32plus_start:
     mov     ebp, edx                    ; Save reset signature in EBP[15:0]
 
     ; Map 0xF0000-0xFFFFF back to flash ROM on warm reset
@@ -81,6 +132,10 @@ bootrom_boot_start:
     mov     [es:CAR_HANDOFF_OFF + HO_OFF_CPU_VENDOR], al
     mov     al, [es:CAR_LPC_TYPE]
     mov     [es:CAR_HANDOFF_OFF + HO_OFF_LPC_TYPE], al
+    mov     al, [es:CAR_CPU_BITS]
+    mov     [es:CAR_HANDOFF_OFF + HO_OFF_CPU_BITS], al
+    mov     al, [es:CAR_HAS_LM]
+    mov     [es:CAR_HANDOFF_OFF + HO_OFF_HAS_LM], al
     mov     ax, [es:CAR_SUPERIO_PORT]
     mov     [es:CAR_HANDOFF_OFF + HO_OFF_SIO_PORT], ax
     mov     ax, [es:CAR_SUPERIO_ID]
@@ -159,6 +214,7 @@ bootrom_boot_start:
     mov     dx, [CAR_HANDOFF_OFF + HO_OFF_HOST_DID]
     mov     ecx, [CAR_HANDOFF_OFF + HO_OFF_RAM_BYTES]
     mov     al, [CAR_HANDOFF_OFF + HO_OFF_HAS_MTRR]
+    mov     ah, [CAR_HANDOFF_OFF + HO_OFF_CPU_BITS]
 
     ; Switch stack to DRAM (0x0000:0x7C00) before tearing down CAR MTRRs
     xor     di, di
@@ -166,6 +222,7 @@ bootrom_boot_start:
     xor     esp, esp
     mov     sp, BOOT_STACK_PTR
 
+    push    ax
     push    bx
     push    dx
     push    ecx
@@ -175,11 +232,13 @@ bootrom_boot_start:
     pop     ecx
     pop     dx
     pop     bx
+    pop     ax
 
     mov     ax, BOOTROM_SEG
     mov     ds, ax
 
     ; Clear scratch RAM (0x0000:0x0500-0x05FF) and write handoff fields
+    push    ax
     xor     ax, ax
     mov     es, ax
     mov     di, 0x0500
@@ -189,10 +248,12 @@ bootrom_boot_start:
     cld
     rep     stosd
     pop     cx
+    pop     ax
 
     mov     [es:SCRATCH_HOST_VID], bx
     mov     [es:SCRATCH_HOST_DID], dx
     mov     [es:SCRATCH_TOTAL_RAM], ecx
+    mov     [es:SCRATCH_CPU_BITS], ah
 
     call    pic_init
     call    pit_init
@@ -205,6 +266,56 @@ bootrom_boot_start:
     pop     bx
 
     %include "payload_call.asm"
+
+; Pure 16-bit Real Mode path for 8086/80186/80286 CPUs (no 32-bit registers/ops).
+boot_16bit_fallback:
+    xor     ax, ax
+    mov     ss, ax
+    mov     sp, BOOT_STACK_PTR
+    mov     es, ax
+
+    mov     di, 0x0500
+    mov     cx, 128
+    cld
+    rep     stosw
+
+    mov     word [es:SCRATCH_TOTAL_RAM + 2], 0x0010     ; 1 MiB conventional RAM assumption
+    mov     byte [es:SCRATCH_CPU_BITS], 16
+
+    ; Initialize COM1 UART (0x3F8, 115200 8N1) using pure 16-bit ops
+    mov     dx, COM1_PORT + 1
+    xor     al, al
+    out     dx, al
+    mov     dx, COM1_PORT + 3
+    mov     al, 0x80
+    out     dx, al
+    mov     dx, COM1_PORT
+    mov     al, 0x01
+    out     dx, al
+    mov     dx, COM1_PORT + 1
+    xor     al, al
+    out     dx, al
+    mov     dx, COM1_PORT + 3
+    mov     al, 0x03
+    out     dx, al
+    mov     dx, COM1_PORT + 2
+    mov     al, 0xC7
+    out     dx, al
+    mov     dx, COM1_PORT + 4
+    mov     al, 0x0B
+    out     dx, al
+
+    mov     ax, BOOTROM_SEG
+    mov     ds, ax
+    call    pic_init
+    call    pit_init
+
+    mov     si, msg_cpu_16bit
+    call    serial_print
+    call    vga_print
+
+    xor     bx, bx                      ; fw_ext_staged = 0
+    jmp     shadow_and_boot
 
 halt_system:
     mov     si, msg_halted
@@ -339,6 +450,7 @@ msg_copying         db "[IPO_Boot_ROM] Shadowing ROM segment 0xF000 to DRAM...",
 msg_shadow_ok       db "[IPO_Boot_ROM] Shadow RAM locked (read-only). PAM verified.", 10, 0
 msg_fw_ok           db "[IPO_Boot_ROM] Firmware magic validated. Jumping to 0xF000:000C", 10, 0
 msg_fw_invalid      db "[IPO_Boot_ROM] ERROR: Firmware magic header mismatch!", 10, 0
+msg_cpu_16bit       db "[IPO_Boot_ROM] 16-bit CPU detected. Bypassing 32-bit CAR/romstage.", 10, 0
 msg_halted          db "[IPO_Boot_ROM] System halted.", 10, 0
 magic_firmware      db "IPO_Firmware"
 magic_bootrom       db "IPO_Boot_ROM"

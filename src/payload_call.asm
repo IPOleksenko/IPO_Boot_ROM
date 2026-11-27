@@ -142,7 +142,6 @@ shadow_fw_valid:
     mov     ds, ax
     mov     es, ax
     mov     ss, ax
-    xor     esp, esp
     mov     sp, BOOT_STACK_PTR
     cli
 

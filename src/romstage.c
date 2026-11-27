@@ -248,6 +248,10 @@ static void print_cpu_identity(const romstage_handoff_t *ho) {
     } else {
         rs_puts("Bypassed(pre-MTRR)");
     }
+    rs_puts(" | Bits=16/32");
+    if (ho->has_long_mode) {
+        rs_puts("/64");
+    }
     rs_putc('\n');
 }
 

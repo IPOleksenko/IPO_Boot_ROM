@@ -35,6 +35,8 @@ CAR_SUPERIO_PORT    equ 0x000A      ; word: 0x2E, 0x4E, or 0
 CAR_TOTAL_RAM_MB    equ 0x000C      ; dword: detected RAM in MiB
 CAR_TOTAL_RAM_BYTES equ 0x0010      ; dword: detected RAM in bytes
 CAR_SUPERIO_ID      equ 0x0014      ; word: Super I/O chip ID
+CAR_CPU_BITS        equ 0x0016      ; byte: max CPU bitness (32 or 64)
+CAR_HAS_LM          equ 0x0017      ; byte: 1 if CPUID Long Mode (EDX[29]) present
 
 ; Shared packed romstage_handoff_t at physical 0x00070040 (segment 0x7000:0x0040)
 CAR_HANDOFF_OFF     equ 0x0040
@@ -58,6 +60,8 @@ HO_OFF_RAM_BYTES    equ 20
 HO_OFF_DRAM_OK      equ 24
 HO_OFF_SPD_DIMMS    equ 28
 HO_OFF_MRC_FLAGS    equ 32
+HO_OFF_CPU_BITS     equ 36
+HO_OFF_HAS_LM       equ 37
 
 ; CPU MTRR MSRs
 MSR_MTRR_PHYSBASE0  equ 0x200
@@ -121,6 +125,7 @@ SCRATCH_SEG         equ 0x0000
 SCRATCH_HOST_VID    equ 0x0508      ; word: host bridge vendor ID
 SCRATCH_HOST_DID    equ 0x050A      ; word: host bridge device ID
 SCRATCH_TOTAL_RAM   equ 0x0514      ; dword: total RAM in bytes
+SCRATCH_CPU_BITS    equ 0x051E      ; byte: detected max CPU bitness
 
 ; POST diagnostic codes (port 0x80)
 POST_PORT           equ 0x80

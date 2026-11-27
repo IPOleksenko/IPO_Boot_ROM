@@ -211,6 +211,23 @@ car_setup:
     shr     eax, 16
     mov     [es:CAR_LPC_TYPE], al
 
+    ; Record supported CPU bitness (32 vs 64 via Extended CPUID EDX[29] Long Mode)
+    mov     byte [es:CAR_CPU_BITS], 32
+    mov     byte [es:CAR_HAS_LM], 0
+    cmp     byte [es:CAR_HAS_CPUID], 1
+    jne     .cpu_bits_done
+    mov     eax, 0x80000000
+    cpuid
+    cmp     eax, 0x80000001
+    jb      .cpu_bits_done
+    mov     eax, 0x80000001
+    cpuid
+    test    edx, (1 << 29)              ; CPUID.80000001h:EDX[29] = LM
+    jz      .cpu_bits_done
+    mov     byte [es:CAR_HAS_LM], 1
+    mov     byte [es:CAR_CPU_BITS], 64
+.cpu_bits_done:
+
     mov     al, POST_CAR_OK
     out     POST_PORT, al
     jmp     car_setup_finished
